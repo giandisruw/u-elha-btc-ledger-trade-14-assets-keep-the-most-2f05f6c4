@@ -10,10 +10,20 @@ baseline shows what happens when you trade every candle — 440 trades on
 the practice window, final 0.788 BTC, score 0.621 BTC. This bot aims to
 make a handful of clean entries instead.
 
+Version 2 changes one thing from v1: the EMA pair is slower, 16/32
+candles instead of 12/32. On the practice window the first two days are
+choppy — all three assets end the first 36 hours within ±0.4% of where
+they started, with ±3% swings inside. v1's faster EMA entered once in
+that chop (RAY, step 123) and gave back ~0.7% before the real rally.
+v2's slower pair stays flat through the whole chop and enters the real
+rally at step 232, only ~16 steps after it starts, then rotates
+RAY → SOL at step 255 when the trailing stop fires and SOL is the
+stronger asset. Everything else is unchanged.
+
 ## Signals
 
-- **Per asset, log-price EMAs**: fast 12 candles, slow 32 candles
-  (15 minutes each, so 3 h vs 8 h). Log prices keep the signals
+- **Per asset, log-price EMAs**: fast 16 candles, slow 32 candles
+  (15 minutes each, so 4 h vs 8 h). Log prices keep the signals
   scale-free across assets whose BTC prices differ by orders of
   magnitude.
 - **Entry**: open a long only when all three hold at once —
@@ -39,8 +49,36 @@ make a handful of clean entries instead.
   0.3%, regime gap 0.1%). A zero-trade entry ranks below every entry
   that traded and takes no prize, so in a flat or choppy window one
   small late trade is worth more than a perfect-looking flat score.
+  On the practice window the first entry actually comes through this
+  fallback (RAY's gap at step 232 is 0.43%, under the normal 0.8%
+  bar) — the fallback is what lets the bot into the rally at all.
 - **End of window**: no new orders from step 286 on — orders decided
   there never fill, or fill one step before forced liquidation.
+
+## What was tried and rejected
+
+A parameter sweep (83 variants) and structural experiments were run
+against the practice window with a lockstep replay that reproduces
+the kit grader's numbers exactly:
+
+- **Faster entry EMAs (8/32, 6/32)**: enter the chop, lose ~0.5–2%
+  on false entries. **Slower entry EMAs (18/32, 20/32)**: enter the
+  rally later, give back the gain.
+- **Range-breakout entries**: 8–12 trades, worst drawdown 4.5–5.4%,
+  final 1.01–1.02 — breakouts fire on chop spikes and whipsaw.
+- **Pyramiding / smaller sizes (20–33% with adds)**: the add never
+  fires with cash available, or the extra trades just pay more fees;
+  best of these 1.068 BTC vs 1.076 BTC for the chosen set.
+- **Wider/narrower trailing stops, entry/regime gaps, stretch caps**:
+  all within ±0.005 of the chosen score, or worse — the chosen point
+  sits on a flat plateau, not a tuned spike.
+
+The 1.10 BTC target was not reached, and the analysis says why: the
+whole +9–10% move happens in the last ~70 steps, and the best
+single-asset buy-and-hold of the window is 1.092 BTC after fees, so
+1.10 would need harvesting the choppy first 216 steps too — every
+aggressive variant tried lost money there. v2 takes the honest gain
+available to a robust trend follower instead of overfitting the chop.
 
 ## Bookkeeping
 
@@ -75,20 +113,17 @@ simulation exactly on all 864 practice lines.
 ## Robustness
 
 The constants were picked on the practice window (1–4 Dec 2026, all
-three assets +7% to +10% vs BTC) and then checked, not tuned, on the
-time-reversed window (a −9% downtrend) and on each 36-hour half
-separately. They sit in the middle of a flat plateau — entry gaps of
-0.5%–1.0% combined with regime gaps of 0.3%–0.4% all score within
-~0.005 of each other — rather than on a single tuned spike. The real
-bot was also run on a mirrored downtrend (practice log-prices
-reflected around their first close, so the window falls ~9% with
-time running forward): 4 trades, final 0.977 BTC, worst drawdown
-2.29%, score 0.955 BTC — small losses while still recording filled
-trades, instead of the 4–8% bleed of looser variants. Without the
-fallback the bot makes no trade at all in a downtrend (score 1.000
-but prize-ineligible); the fallback trades are what keep it eligible.
-The bot is deterministic: no randomness, no clock, no network, no
-file reads — two runs on the same candles give byte-identical answers
-(verified directly, and the kit grader's second execution reproduced
-the run byte for byte). A full 864-line replay takes under half a
-second, far inside the 300 s wall budget.
+three assets +7% to +10% vs BTC) and then checked, not tuned, on
+stress windows. v2 beats v1 on four of five: practice 1.076 vs
+1.059 BTC; time-reversed window (−9% downtrend) 0.996 vs 0.985 BTC;
+mirrored downtrend 0.979 vs 0.977 BTC, worst drawdown 2.13% vs 2.29%;
+first 36-hour half (the chop) 1.000 vs 0.993 BTC — v2 makes no trade
+there at all, v1 loses on a false entry. The one exception is the
+second-half-only window (1.037 vs 1.071 BTC), an artifact of the
+truncated window: the EMAs start mid-series there, so the slower pair
+enters later. On the full window — the one that matters — v2 wins by
++1.6%. The bot is deterministic: no randomness, no clock, no network,
+no file reads — two runs on the same candles give byte-identical
+answers (verified directly, and the kit grader's second execution
+reproduced the run byte for byte). A full 864-line replay takes under
+half a second, far inside the 300 s wall budget.
